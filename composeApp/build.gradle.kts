@@ -1,4 +1,4 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    kotlin("plugin.serialization") version "2.1.10"
 }
 
 kotlin {
@@ -19,6 +20,22 @@ kotlin {
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
+
+            implementation("io.github.webrtc-sdk:android:125.6422.06.1")
+            implementation("androidx.compose.material:material:1.5.1")
+            implementation("com.squareup.moshi:moshi:1.15.0")  // Replace with the latest version
+            implementation("com.squareup.moshi:moshi-kotlin:1.15.0")  // For Kotlin support
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")  // For Kotlin support
+
+//            implementation("io.insert-koin:koin-androidx-viewmodel:3.5.6")
+//            implementation("io.insert-koin:koin-androidx-compose:3.5.6")
+            val koin_version ="4.0.0"
+            implementation("io.insert-koin:koin-core:${koin_version}")
+            implementation("io.insert-koin:koin-compose:${koin_version}")
+            implementation("io.insert-koin:koin-compose-viewmodel:${koin_version}")
+            implementation("io.insert-koin:koin-compose-viewmodel-navigation:${koin_version}")
+            implementation("io.insert-koin:koin-android:${koin_version}")
+
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -30,6 +47,16 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(projects.shared)
+
+//            implementation("io.socket:socket.io-client:2.0.0")
+//            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+
+//            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
+//            implementation("io.github.webrtc-sdk:android:125.6422.06.1")
+//
+
+
+
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -62,6 +89,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
 }
 
 dependencies {
