@@ -1,5 +1,6 @@
 package com.tqd.streamnow.webrtc
 
+import android.os.Build
 import android.util.Log
 import com.tqd.streamnow.domain.Signal
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -77,13 +78,25 @@ class PeerConnectionClient(
         signal.setOnListenData{ data ->
             onDataChangeListener(data)
         }
-        signal.setOnListenReady {
-            Log.d("WEBRTC_ANDROID", "onReady---->")
+        signal.setOnListenReady { readyData->
+            Log.d("WEBRTC_ANDROID", "onReady----> ${readyData}")
             if (!isReady) {
                 isReady = true
                 signal.emit("ready", myIdentity)
                 initializePeerConnection()
-                createOffer()
+
+                val jsonData = JSONObject(readyData)
+                val username = jsonData.optString("username", "")
+                val master = if (jsonData.has("master")) jsonData.getString("master") else null
+                if (master != null) {
+                    val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
+                    if (deviceName ==master)
+                        createOffer()
+                    Log.d("WEBRTC_ANDROID", "You are the master, waiting for offer")
+                } else {
+                    Log.d("WEBRTC_ANDROID", "You are not the master, creating offer")
+                }
+
             }
         }
     }
@@ -92,7 +105,25 @@ class PeerConnectionClient(
         val jsonData = JSONObject(data)
         val type = jsonData.getString("type")
         when (type) {
+            OFFER ->{
+                Log.d("WEBRTC_ANDROID", "nha offer ne")
+                val sdp = jsonData.getString("sdp")
+                val offer = SessionDescription(SessionDescription.Type.OFFER, sdp)
+                peerConnection?.setRemoteDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        Log.d("WEBRTC_ANDROID", "Remote offer set success")
+                        // Sau khi set xong -> tạo answer
+                        createAnswer()
+                    }
 
+                    override fun onSetFailure(error: String?) {
+                        Log.e("WEBRTC_ANDROID", "Set remote offer failed: $error")
+                    }
+
+                    override fun onCreateSuccess(p0: SessionDescription?) {}
+                    override fun onCreateFailure(p0: String?) {}
+                }, offer)
+            }
             ANSWER -> {
                  webRTCScope.launch {
 
@@ -137,6 +168,52 @@ class PeerConnectionClient(
         }
     }
 
+    fun createAnswer() {
+        val mediaConstraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+        }
+
+        peerConnection?.createAnswer(object : SdpObserver {
+            override fun onCreateSuccess(answer: SessionDescription?) {
+                Log.d("WEBRTC_ANDROID", "Create answer success")
+
+                // 4️⃣ Set Local Description
+                peerConnection?.setLocalDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        Log.d("WEBRTC_ANDROID", "Set local description success")
+
+                        // 5️⃣ Gửi Answer về peer tạo offer
+                        val answerJson = buildJsonObject {
+                            put("type", "answer")
+                            put("sdp", answer?.description)
+                        }
+
+                        val data = buildJsonObject {
+                            put("username", userName)
+                            put("room", roomName)
+                            put("data", answerJson)
+                        }
+
+                        signal.emit("data", data)
+                        Log.d("WEBRTC_ANDROID", "Send answer to peer")
+                    }
+
+                    override fun onCreateSuccess(p0: SessionDescription?) {}
+                    override fun onCreateFailure(p0: String?) {}
+                    override fun onSetFailure(p0: String?) {
+                        Log.e("WEBRTC_ANDROID", "Set local description failed: $p0")
+                    }
+                }, answer)
+            }
+
+            override fun onSetSuccess() {}
+            override fun onCreateFailure(error: String?) {
+                Log.e("WEBRTC_ANDROID", "Create answer failed: $error")
+            }
+            override fun onSetFailure(p0: String?) {}
+        }, mediaConstraints)
+    }
 
     fun createOffer() {
         Log.d("WEBRTC_ANDROID", "creating create offer")
