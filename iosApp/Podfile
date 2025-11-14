@@ -1,0 +1,16 @@
+platform :ios, '13.0'
+
+target 'iosApp' do
+  use_frameworks!  # quan trọng để Swift import Obj-C framework
+
+  # Thêm WebRTC và Socket.IO
+  pod 'GoogleWebRTC'
+end
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      # Loại bỏ arm64 khi build simulator trên Apple Silicon
+      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'arm64'
+    end
+  end
+end

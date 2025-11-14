@@ -8,7 +8,7 @@ import io.socket.emitter.Emitter
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONObject
 
-class SocketIoSignal : Signal {
+class SocketIoSignal  : Signal {
 
     private lateinit var onConnected: () -> Unit
     private lateinit var onClosed: () -> Unit
@@ -20,9 +20,12 @@ class SocketIoSignal : Signal {
         transports = arrayOf("websocket")
     }
 
-    private val mSocket = IO.socket("http://192.168.2.7:5006", options)
+
+    private val mSocket = IO.socket("http://192.168.2.9:5006", options)
 
     init {
+
+
         mSocket.on(Socket.EVENT_CONNECT_ERROR, object : Emitter.Listener {
             override fun call(vararg args: Any?) {
                 args.toString()

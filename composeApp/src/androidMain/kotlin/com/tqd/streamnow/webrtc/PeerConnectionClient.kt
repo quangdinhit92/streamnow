@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
@@ -27,12 +28,16 @@ import java.nio.ByteBuffer
 
 class PeerConnectionClient(
     private val onGetRemoteStream: (Array<out MediaStream>) -> Unit,
-
     private val localMediaStream: MediaStream?,
-    private val signal: Signal,
+    private val onExposeConnected : ((()-> Unit)-> Unit) ={ _ ->},
+    private val onExposeClose : ((() -> Unit ) -> Unit) ={_ ->},
+    private val onExposeDataChange:(((String)-> Unit)  -> Unit) ={},
+    private val onSendData : (String,JsonObject)-> Unit,
+
     private val peerConnectionFactory: PeerConnectionFactory,
     private val roomName: String,
     private val userName: String
+
 ) {
     private var peerJob: Job = Job()
     private val expectationHanlder = CoroutineExceptionHandler { _, exception ->
@@ -62,28 +67,35 @@ class PeerConnectionClient(
     private var peerConnection: PeerConnection? = null
     private var channel: DataChannel? = null
     val iceServers: List<PeerConnection.IceServer> = listOf(
-        PeerConnection.IceServer.builder("turn:relay11.expressturn.com:3478")
-            .setUsername("efWHQU8DBSR5PQCAB6").setPassword("QAC1iNJtnUOtSE4C").createIceServer()
+//        PeerConnection.IceServer.builder("turn:relay11.expressturn.com:3478")
+//            .setUsername("efWHQU8DBSR5PQCAB6").setPassword("QAC1iNJtnUOtSE4C").createIceServer()
     )
     init {
-        signal.setOnListenConnected {
+
+
+        onExposeConnected({
             Log.d("WEBRTC_ANDROID", "Socket connected")
-            signal.emit("join", myIdentity)
-        }
+            onSendData.invoke("join",myIdentity)
+        })
 
-        signal.setOnListenClosed {
+        onExposeClose({
             Log.d("WEBRTC_ANDROID", "Close---->")
-        }
+        })
 
-        signal.setOnListenData{ data ->
-            onDataChangeListener(data)
-        }
-        signal.setOnListenReady { readyData->
-            Log.d("WEBRTC_ANDROID", "onReady----> ${readyData}")
+        onExposeDataChange(::onDataChangeListener)
+
+
+        initializePeerConnection()
+
+    }
+
+    private fun onReceiveReady(readyData:String)
+    {
+        Log.d("WEBRTC_ANDROID", "onReady----> ${readyData}")
             if (!isReady) {
                 isReady = true
-                signal.emit("ready", myIdentity)
-                initializePeerConnection()
+
+
 
                 val jsonData = JSONObject(readyData)
                 val username = jsonData.optString("username", "")
@@ -98,9 +110,7 @@ class PeerConnectionClient(
                 }
 
             }
-        }
     }
-
     private fun onDataChangeListener(data: String) {
         val jsonData = JSONObject(data)
         val type = jsonData.getString("type")
@@ -195,7 +205,7 @@ class PeerConnectionClient(
                             put("data", answerJson)
                         }
 
-                        signal.emit("data", data)
+                        onSendData("data",data)
                         Log.d("WEBRTC_ANDROID", "Send answer to peer")
                     }
 
@@ -241,8 +251,8 @@ class PeerConnectionClient(
                                     put("data", offer)
                                 }
                                 // Emit the offer to the remote peer
+                                onSendData("data",data)
 
-                                signal.emit("data", data)
                             }
                             override fun onCreateFailure(p0: String?) {
                                 Log.e("WEBRTC_ANDROID", "create SDP failure")
@@ -318,8 +328,8 @@ class PeerConnectionClient(
                             put("room", roomName)
                             put("data", myCandidateData)
                         }
+                        onSendData("data",data)
 
-                        signal.emit("data", data)
 
                     }
                 }
@@ -374,12 +384,13 @@ class PeerConnectionClient(
                         }
                     })
 
-                    Log.d("WEBRTC_ANDROID", "onDataChannel" + p0.toString())
+                    Log.d("WEBRTC_ANDROID", "onDataChannel " + p0.toString())
                 }
 
                 override fun onAddTrack(
                     receiver: RtpReceiver?, mediaStreams: Array<out MediaStream>?
                 ) {
+                    Log.d("WEBRTC_ANDROID","onadd trackkkkkkk")
                     mediaStreams?.let { streams ->
                         onGetRemoteStream.invoke(streams)
                     }

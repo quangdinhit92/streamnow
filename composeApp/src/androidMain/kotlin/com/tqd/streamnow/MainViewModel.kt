@@ -1,6 +1,7 @@
 package com.tqd.streamnow
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.squareup.moshi.Moshi
@@ -13,6 +14,7 @@ import com.tqd.streamnow.domain.RoboMoveCommandPayload
 
 import com.tqd.streamnow.domain.Signal
 import com.tqd.streamnow.webrtc.PeerConnectionClient
+import com.tqd.streamnow.webrtc.PeerConnectionManager
 
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,6 +27,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.json.JSONObject
 import org.webrtc.Camera1Enumerator
 import org.webrtc.CameraEnumerator
 import org.webrtc.EglBase
@@ -49,8 +54,8 @@ interface Output : BaseOutput {
 }
 
 
-class MainViewModel (
-     private val context: Context, private val moshi: Moshi
+class MainViewModel(
+    private val context: Context, private val moshi: Moshi
 ) : BaseViewModel(), Output {
 
     override val output: Output
@@ -121,6 +126,7 @@ class MainViewModel (
     }
 
     private var peerConnectionClient: PeerConnectionClient? = null
+
     private var signal: Signal? = null
 
     private var peerConnectionFactory: PeerConnectionFactory? = null
@@ -129,6 +135,10 @@ class MainViewModel (
     private val lock = Any()
 
 
+    private var externalConnected: (() -> Unit)? = null
+    private var externalReady: ((String) -> Unit)? = null
+    private var externalData: ((String) -> Unit)? = null
+
     fun setupPeer(peerConnectionFactory: PeerConnectionFactory, rootEglBase: EglBase) {
         synchronized(lock) {
             if (null != this.peerConnectionFactory) return
@@ -136,27 +146,71 @@ class MainViewModel (
             this.rootEglBase = rootEglBase
 
         }
-
-
-
-        val currentLocalMediaStream =createLocalStream();
+        val currentLocalMediaStream = createLocalStream();
         viewModelScope.launch {
-            _localStream.value =currentLocalMediaStream?.let { arrayOf(it) } ?: emptyArray()
+            _localStream.value = currentLocalMediaStream?.let { arrayOf(it) } ?: emptyArray()
         }
 
 
         signal = SocketIoSignal().apply {
-            peerConnectionClient = PeerConnectionClient(
-                onGetRemoteStream = {
-                    viewModelScope.launch {
-                        _remoteStream.value = it
-                    }
-                },  currentLocalMediaStream,signal = this, peerConnectionFactory, roomName, userName
-            )
             this.initConnection()
-        }
-    }
+            this.setOnListenReady { readyData ->
+                val myIdentity = buildJsonObject {
+                    put("username", userName)
+                    put("room", roomName)
+                }
+                this.emit("join", myIdentity)
 
+                Log.d("WEBRTC_ANDROID", "SocketIoSignal onReady ${readyData}")
+
+                peerConnectionClient = PeerConnectionClient(
+                    onGetRemoteStream = {
+
+                        _remoteStream.value =it
+
+                    },
+                    currentLocalMediaStream,
+                    onExposeConnected = {},
+                    onExposeClose = {},
+                    onExposeDataChange = { handler -> externalData = handler
+                    },
+                    onSendData = { event, payload ->  this.emit(event,payload)},
+                    peerConnectionFactory, roomName, userName
+                ).also { client->
+                    client.createOffer()
+//                    val jsonData = JSONObject(readyData)
+//                    val username = jsonData.optString("username", "")
+//                    val master = if (jsonData.has("master")) jsonData.getString("master") else null
+//                    if (master != null) {
+//                        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
+//                        if (deviceName ==master)
+//                        {
+//                            Log.d("WEBRTC_ANDROID", "You are the master, creating offer")
+//
+//                        }
+//
+//                    } else {
+//                        Log.d("WEBRTC_ANDROID", "You are not the master, creating offer")
+//                    }
+
+
+                }
+            }
+            this.setOnListenConnected {
+                Log.d("WEBRTC_ANDROID", "SocketIoSignal onConnected called")
+                val myIdentity = buildJsonObject {
+                    put("username", userName)
+                    put("room", roomName)
+                }
+                this.emit("join", myIdentity)
+            }
+            this.setOnListenData { data->
+                externalData?.invoke(data)
+            }
+        }
+
+
+    }
 
 
     private fun createCameraCapturer(enumerator: CameraEnumerator): VideoCapturer? {
@@ -199,6 +253,10 @@ class MainViewModel (
             UserAction.onStopControl -> {
                 peerConnectionClient?.cleanupResource()
             }
+
+            is ServerUserAction.leftJoystickMove -> TODO()
+            ServerUserAction.onStopControl -> TODO()
+            is ServerUserAction.rightJoystickMove -> TODO()
         }
     }
 
@@ -243,11 +301,10 @@ class MainViewModel (
         localStream.addTrack(localVideoTrack)
 
         // Nếu cần lưu lại cho PeerConnectionClient sử dụng
-      //  peerConnectionClient?.setLocalTracks(localVideoTrack, localAudioTrack)
+        //  peerConnectionClient?.setLocalTracks(localVideoTrack, localAudioTrack)
 
         return localStream
     }
-
 
 
 }
