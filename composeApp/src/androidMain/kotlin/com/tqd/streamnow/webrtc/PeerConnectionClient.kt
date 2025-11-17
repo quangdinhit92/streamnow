@@ -36,12 +36,15 @@ class PeerConnectionClient(
 
     private val peerConnectionFactory: PeerConnectionFactory,
     private val roomName: String,
-    private val userName: String
+    private val userName: String,
+    private val peerConnectionId:String
 
 ) {
+    private val TAG: String = "PeerConnectionClient"
+
     private var peerJob: Job = Job()
     private val expectationHanlder = CoroutineExceptionHandler { _, exception ->
-            Log.e("WEBRTC_ANDROID", "Coroutine exception: ${exception.localizedMessage}")
+            Log.e(TAG, "Coroutine exception: ${exception.localizedMessage}")
     }
     private val webRTCScope = CoroutineScope(
         Dispatchers.Default.limitedParallelism(1) + peerJob + expectationHanlder
@@ -74,12 +77,12 @@ class PeerConnectionClient(
 
 
         onExposeConnected({
-            Log.d("WEBRTC_ANDROID", "Socket connected")
+            Log.d(TAG, "Socket connected")
             onSendData.invoke("join",myIdentity)
         })
 
         onExposeClose({
-            Log.d("WEBRTC_ANDROID", "Close---->")
+            Log.d(TAG, "Close---->")
         })
 
         onExposeDataChange(::onDataChangeListener)
@@ -91,11 +94,9 @@ class PeerConnectionClient(
 
     private fun onReceiveReady(readyData:String)
     {
-        Log.d("WEBRTC_ANDROID", "onReady----> ${readyData}")
+        Log.d(TAG, "onReady----> ${readyData}")
             if (!isReady) {
                 isReady = true
-
-
 
                 val jsonData = JSONObject(readyData)
                 val username = jsonData.optString("username", "")
@@ -104,30 +105,37 @@ class PeerConnectionClient(
                     val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
                     if (deviceName ==master)
                         createOffer()
-                    Log.d("WEBRTC_ANDROID", "You are the master, waiting for offer")
+                    Log.d(TAG, "You are the master, waiting for offer")
                 } else {
-                    Log.d("WEBRTC_ANDROID", "You are not the master, creating offer")
+                    Log.d(TAG, "You are not the master, creating offer")
                 }
 
             }
     }
     private fun onDataChangeListener(data: String) {
-        val jsonData = JSONObject(data)
+        val json = JSONObject(data)
+        val userName:  String = json.getString("username")
+        val room :String = json.getString("room")
+        val jsonData = json.getJSONObject("data")
+
+        if (userName != this.peerConnectionId)
+            return
+        Log.d("--JSONDATA--", "Received data: $jsonData")
         val type = jsonData.getString("type")
         when (type) {
             OFFER ->{
-                Log.d("WEBRTC_ANDROID", "nha offer ne")
+                Log.d(TAG, "nha offer ne")
                 val sdp = jsonData.getString("sdp")
                 val offer = SessionDescription(SessionDescription.Type.OFFER, sdp)
                 peerConnection?.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        Log.d("WEBRTC_ANDROID", "Remote offer set success")
+                        Log.d(TAG, "Remote offer set success")
                         // Sau khi set xong -> tạo answer
                         createAnswer()
                     }
 
                     override fun onSetFailure(error: String?) {
-                        Log.e("WEBRTC_ANDROID", "Set remote offer failed: $error")
+                        Log.e(TAG, "Set remote offer failed: $error")
                     }
 
                     override fun onCreateSuccess(p0: SessionDescription?) {}
@@ -167,11 +175,11 @@ class PeerConnectionClient(
                 )
                 peerConnection?.addIceCandidate(candidate, object : AddIceObserver {
                     override fun onAddSuccess() {
-                        Log.d("WEBRTC_ANDROID", "addIce candidate success")
+                    //    Log.d(TAG, "addIce candidate success")
                     }
 
                     override fun onAddFailure(p0: String?) {
-                        Log.e("WEBRTC_ANDROID", "addIce candidate failure" +p0)
+                      ///  Log.e(TAG, "addIce candidate failure" +p0)
                     }
                 })
             }
@@ -186,12 +194,12 @@ class PeerConnectionClient(
 
         peerConnection?.createAnswer(object : SdpObserver {
             override fun onCreateSuccess(answer: SessionDescription?) {
-                Log.d("WEBRTC_ANDROID", "Create answer success")
+                Log.d(TAG, "Create answer success")
 
                 // 4️⃣ Set Local Description
                 peerConnection?.setLocalDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        Log.d("WEBRTC_ANDROID", "Set local description success")
+                        Log.d(TAG, "Set local description success")
 
                         // 5️⃣ Gửi Answer về peer tạo offer
                         val answerJson = buildJsonObject {
@@ -206,27 +214,27 @@ class PeerConnectionClient(
                         }
 
                         onSendData("data",data)
-                        Log.d("WEBRTC_ANDROID", "Send answer to peer")
+                        Log.d(TAG, "Send answer to peer")
                     }
 
                     override fun onCreateSuccess(p0: SessionDescription?) {}
                     override fun onCreateFailure(p0: String?) {}
                     override fun onSetFailure(p0: String?) {
-                        Log.e("WEBRTC_ANDROID", "Set local description failed: $p0")
+                        Log.e(TAG, "Set local description failed: $p0")
                     }
                 }, answer)
             }
 
             override fun onSetSuccess() {}
             override fun onCreateFailure(error: String?) {
-                Log.e("WEBRTC_ANDROID", "Create answer failed: $error")
+                Log.e(TAG, "Create answer failed: $error")
             }
             override fun onSetFailure(p0: String?) {}
         }, mediaConstraints)
     }
 
     fun createOffer() {
-        Log.d("WEBRTC_ANDROID", "creating create offer")
+        Log.d(TAG, "creating create offer")
         webRTCScope.launch {
             val sdpConstraint = MediaConstraints().apply {
                 mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
@@ -237,7 +245,7 @@ class PeerConnectionClient(
                     override fun onCreateSuccess(p0: SessionDescription?) {
                         peerConnection?.setLocalDescription(object : SdpObserver {
                             override fun onCreateSuccess(p0: SessionDescription?) {
-                                Log.d("WEBRTC_ANDROID", "create SDP  success")
+                                Log.d(TAG, "create SDP  success")
                             }
 
                             override fun onSetSuccess() {
@@ -255,29 +263,29 @@ class PeerConnectionClient(
 
                             }
                             override fun onCreateFailure(p0: String?) {
-                                Log.e("WEBRTC_ANDROID", "create SDP failure")
+                                Log.e(TAG, "create SDP failure")
                             }
                             override fun onSetFailure(p0: String?) {
-                                Log.e("WEBRTC_ANDROID", "set SDP failure" + p0)
+                                Log.e(TAG, "set SDP failure" + p0)
                             }
                         }, p0)
                     }
 
                     override fun onSetSuccess() {
-                        Log.d("WEBRTC_ANDROID", "create SDP  success")
+                        Log.d(TAG, "create SDP  success")
                     }
 
                     override fun onCreateFailure(p0: String?) {
-                        Log.d("WEBRTC_ANDROID", "create SDP  success")
+                        Log.d(TAG, "create SDP  success")
                     }
 
                     override fun onSetFailure(p0: String?) {
-                        Log.d("WEBRTC_ANDROID", "create SDP  success")
+                        Log.d(TAG, "create SDP  success")
                     }
                 }, sdpConstraint)
 
             } catch (e: Exception) {
-                Log.e("WEBRTC_ANDROID", "create offer  error ${e.toString()}")
+                Log.e(TAG, "create offer  error ${e.toString()}")
             }
 
 
@@ -292,25 +300,25 @@ class PeerConnectionClient(
         peerConnection = peerConnectionFactory!!.createPeerConnection(rtcConfig,
             object : PeerConnection.Observer {
                 override fun onSignalingChange(p0: PeerConnection.SignalingState?) {
-                    Log.d("WEBRTC_ANDROID", "onSignalingChange")
+                    Log.d(TAG, "onSignalingChange")
                 }
 
                 override fun onIceConnectionChange(p0: PeerConnection.IceConnectionState?) {
-                    Log.d("WEBRTC_ANDROID", "onIceConnectionChange ${p0?.toString()}")
+                    Log.d(TAG, "onIceConnectionChange ${p0?.toString()}")
                 }
 
                 override fun onIceConnectionReceivingChange(p0: Boolean) {
-                    Log.d("WEBRTC_ANDROID", "onIceConnectionReceivingChange")
+                    Log.d(TAG, "onIceConnectionReceivingChange")
 
                 }
 
                 override fun onIceGatheringChange(p0: PeerConnection.IceGatheringState?) {
-                    Log.d("WEBRTC_ANDROID", "onIceGatheringChange: " + p0.toString())
+                 //   Log.d(TAG, "onIceGatheringChange: " + p0.toString())
 
                 }
 
                 override fun onIceCandidate(candidate: IceCandidate?) {
-                    Log.d("WEBRTC_ANDROID", " onIceCandidate " + candidate.toString())
+                    //Log.d(TAG, " onIceCandidate " + candidate.toString())
                     candidate?.let {
                         val candidateJson = buildJsonObject {
                             put("sdpMid", candidate.sdpMid)
@@ -335,17 +343,17 @@ class PeerConnectionClient(
                 }
 
                 override fun onIceCandidatesRemoved(p0: Array<out IceCandidate>?) {
-                    Log.d("WEBRTC_ANDROID", "onIceCandidatesRemoved")
+                   // Log.d(TAG, "onIceCandidatesRemoved")
 
                 }
 
                 override fun onAddStream(p0: MediaStream?) {
-                    Log.d("WEBRTC_ANDROID", "onAddStream")
+                    Log.d(TAG, "onAddStream")
 
                 }
 
                 override fun onRemoveStream(p0: MediaStream?) {
-                    Log.d("WEBRTC_ANDROID", "onRemoveStream")
+                    Log.d(TAG, "onRemoveStream")
 
                 }
 
@@ -356,11 +364,11 @@ class PeerConnectionClient(
 
                     channel?.registerObserver(object : DataChannel.Observer {
                         override fun onBufferedAmountChange(p0: Long) {
-                            Log.d("WEBRTC_ANDROID", "onBufferedAmountChange---->")
+                            Log.d(TAG, "onBufferedAmountChange---->")
                         }
 
                         override fun onStateChange() {
-                            Log.d("WEBRTC_ANDROID", "onStateChange---->")
+                           //` Log.d(TAG, "onStateChange---->")
                         }
 
                         override fun onMessage(buffer: DataChannel.Buffer?) {
@@ -375,7 +383,7 @@ class PeerConnectionClient(
                                         byteBuffer.get(bytes)
                                         val result = String(bytes, Charsets.UTF_8)
 
-                                        Log.d("WEBRTC_ANDROID", "onMessage---->" + result)
+                                        Log.d(TAG, "onMessage---->" + result)
                                     } catch (e: Exception) {
                                         e.toString()
                                     }
@@ -384,14 +392,24 @@ class PeerConnectionClient(
                         }
                     })
 
-                    Log.d("WEBRTC_ANDROID", "onDataChannel " + p0.toString())
+                    Log.d(TAG, "onDataChannel " + p0.toString())
                 }
 
                 override fun onAddTrack(
                     receiver: RtpReceiver?, mediaStreams: Array<out MediaStream>?
                 ) {
-                    Log.d("WEBRTC_ANDROID","onadd trackkkkkkk")
+
                     mediaStreams?.let { streams ->
+//                        Log.d(TAG,"onGetRemoteStream size ${streams.size} ${streams.toString()}")
+//                            for (stream in streams) {
+//                                for (track in stream.videoTracks) {
+//                                    Log.d("---STREAM---", "Video Track: ${track.id()}")
+//                                }
+//                                for (track in stream.audioTracks) {
+//                                    Log.d("---STREAM---", "Audio Track: ${track.id()}")
+//                                }
+//                            }
+                        Log.d("---STREAM---", "mediaStreams ${peerConnectionId}")
                         onGetRemoteStream.invoke(streams)
                     }
                 }
@@ -401,15 +419,15 @@ class PeerConnectionClient(
                     val track = receiver?.track()
                     if (track != null) {
                         if (track.kind() == MediaStreamTrack.VIDEO_TRACK_KIND) {
-                            Log.d("WEBRTC_ANDROID", "Video track added: ${track.id()}")
+                            Log.d(TAG, "Video track added: ${track.id()}")
                         } else if (track.kind() == MediaStreamTrack.AUDIO_TRACK_KIND) {
-                            Log.d("WEBRTC_ANDROID", "Audio track added: ${track.id()}")
+                            Log.d(TAG, "Audio track added: ${track.id()}")
                         }
                     }
                 }
 
                 override fun onRenegotiationNeeded() {
-                    Log.d("WEBRTC_ANDROID", "onRenegotiationNeeded")
+                    Log.d(TAG, "onRenegotiationNeeded")
                 }
             })!!
 
@@ -420,9 +438,9 @@ class PeerConnectionClient(
         }
 
         if (sender != null) {
-            Log.d("WEBRTC_ANDROID", "Video track added successfully: ${sender.id()}")
+            Log.d(TAG, "Video track added successfully: ${sender.id()}")
         } else {
-            Log.e("WEBRTC_ANDROID", "Failed to add video track")
+            Log.e(TAG, "Failed to add video track")
         }
         val dataChannelInit = DataChannel.Init()
         dataChannelInit.ordered = true // Ensure the messages are sent in order

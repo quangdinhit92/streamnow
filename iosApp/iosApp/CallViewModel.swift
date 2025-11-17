@@ -74,7 +74,7 @@ class CallViewModel :NSObject, ObservableObject,RTCPeerConnectionDelegate
         print("Device name: \(username)")
         
         manager = SocketManager(
-            socketURL: URL(string: "http://192.168.2.9:5006")!,
+            socketURL: URL(string: "http://192.168.2.6:5006")!,
             config :[.log(true),.compress]
         )
         socket = manager.defaultSocket
@@ -189,15 +189,22 @@ class CallViewModel :NSObject, ObservableObject,RTCPeerConnectionDelegate
         }
         
         socket.on("data", callback: { [weak self] data,ack in
-            guard let self = self,
-                  let dict = data.first as? [String: Any]
-            else { return }
+            guard let self = self else { return }
 
-            // extract nested payload similar to Android helper
-            guard let payload = self.extractPayload(from: dict) else { return }
+            guard let dict = data.first as? [String: Any] else {
+                print("❌ data.first không phải dictionary")
+                return
+            }
 
-            guard let type = payload["type"] as? String else { return }
+            guard let payload = self.extractPayload(from: dict) else {
+                print("❌ Không có payload trong key 'data'")
+                return
+            }
 
+            guard let type = payload["type"] as? String else {
+                print("❌ payload không có key 'type'")
+                return
+            }
             switch type {
             case "offer":
                 print("Received remote offer")

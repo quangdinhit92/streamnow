@@ -40,6 +40,7 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
+import java.util.concurrent.ConcurrentHashMap
 
 
 sealed class UserAction() {
@@ -51,6 +52,7 @@ sealed class UserAction() {
 interface Output : BaseOutput {
     val remoteStream: StateFlow<Array<MediaStream>>
     val localStream: StateFlow<Array<MediaStream>>
+    val myPeerStreams : StateFlow<List<Pair<String, Array<out MediaStream>>>>
 }
 
 
@@ -58,6 +60,7 @@ class MainViewModel(
     private val context: Context, private val moshi: Moshi
 ) : BaseViewModel(), Output {
 
+    //    private var isReady = false
     override val output: Output
         get() = this
 
@@ -68,6 +71,15 @@ class MainViewModel(
     }.stateIn(
         scope = viewModelScope, started = SharingStarted.Lazily, initialValue = emptyArray()
     )
+
+
+    private val _myPeerStreams =
+        MutableStateFlow<ConcurrentHashMap<String, Array<out MediaStream>>>(ConcurrentHashMap())
+
+    override  val myPeerStreams : StateFlow<List<Pair<String, Array<out MediaStream>>>> = _myPeerStreams.map { item -> item.map { (peerId,stream) ->
+        Pair(peerId,stream)
+    } }.stateIn(scope = viewModelScope, started = SharingStarted.Lazily, initialValue = emptyList())
+
 
 
     private var _localStream = MutableStateFlow<Array<out MediaStream>>(emptyArray())
@@ -95,7 +107,7 @@ class MainViewModel(
                 val jsonPayload =
                     moshi.adapter(RoboHeadTurnCommandPayload::class.java).toJson(payload)
                 Log.d("JOYSTICK_3D", "${jsonPayload}")
-                peerConnectionClient?.sendPayload(jsonPayload)
+                //  peerConnectionClient?.sendPayload(jsonPayload)
 
             }
         }
@@ -108,12 +120,10 @@ class MainViewModel(
                     "LEFT", it.x, it.y, it.r
                 )
                 val jsonPayload = moshi.adapter(RoboMoveCommandPayload::class.java).toJson(payload)
-                peerConnectionClient?.sendPayload(jsonPayload)
+                // peerConnectionClient?.sendPayload(jsonPayload)
 
             }
         }
-
-
     }
 
     private var roomName = "123"
@@ -125,18 +135,12 @@ class MainViewModel(
 
     }
 
-    private var peerConnectionClient: PeerConnectionClient? = null
-
     private var signal: Signal? = null
 
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var rootEglBase: EglBase? = null
 
     private val lock = Any()
-
-
-    private var externalConnected: (() -> Unit)? = null
-    private var externalReady: ((String) -> Unit)? = null
     private var externalData: ((String) -> Unit)? = null
 
     fun setupPeer(peerConnectionFactory: PeerConnectionFactory, rootEglBase: EglBase) {
@@ -153,48 +157,57 @@ class MainViewModel(
 
 
         signal = SocketIoSignal().apply {
-            this.initConnection()
+
             this.setOnListenReady { readyData ->
-                val myIdentity = buildJsonObject {
-                    put("username", userName)
-                    put("room", roomName)
+
+
+                Log.d("PeerConnectionClient", "Receive signal ready from $readyData")
+
+                val jsonData = JSONObject(readyData)
+                val peerUsername = jsonData.optString("username", "")
+
+                if (null == PeerConnectionManager.getPeer(peerUsername)) {
+
+                    val myIdentity = buildJsonObject {
+                        put("username", userName)
+                        put("room", roomName)
+                    }
+                    this.emit("join", myIdentity)
+
+                    PeerConnectionClient(
+                        onGetRemoteStream = {
+
+                            //   _remoteStream.value = it
+
+                            setPeerStreams(peerUsername, it)
+
+                        },
+                        currentLocalMediaStream,
+                        onExposeConnected = {},
+                        onExposeClose = {},
+                        onExposeDataChange = { handler ->
+                            externalData = handler
+                        },
+                        onSendData = { event, payload -> this.emit(event, payload) },
+                        peerConnectionFactory, roomName, userName,
+                        peerConnectionId = peerUsername
+                    ).also { client ->
+                        val master =
+                            if (jsonData.has("master")) jsonData.getString("master") else null
+                        if (master != null) {
+                            val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
+                            if (deviceName == master) {
+                                Log.d("WEBRTC_ANDROID", "You are the master, creating offer")
+                                client.createOffer()
+                            }
+                        } else {
+                            Log.d("WEBRTC_ANDROID", "You are not the master, creating offer")
+                        }
+                        PeerConnectionManager.addPeer(peerUsername, client)
+
+                    }
                 }
-                this.emit("join", myIdentity)
 
-                Log.d("WEBRTC_ANDROID", "SocketIoSignal onReady ${readyData}")
-
-                peerConnectionClient = PeerConnectionClient(
-                    onGetRemoteStream = {
-
-                        _remoteStream.value =it
-
-                    },
-                    currentLocalMediaStream,
-                    onExposeConnected = {},
-                    onExposeClose = {},
-                    onExposeDataChange = { handler -> externalData = handler
-                    },
-                    onSendData = { event, payload ->  this.emit(event,payload)},
-                    peerConnectionFactory, roomName, userName
-                ).also { client->
-                    client.createOffer()
-//                    val jsonData = JSONObject(readyData)
-//                    val username = jsonData.optString("username", "")
-//                    val master = if (jsonData.has("master")) jsonData.getString("master") else null
-//                    if (master != null) {
-//                        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
-//                        if (deviceName ==master)
-//                        {
-//                            Log.d("WEBRTC_ANDROID", "You are the master, creating offer")
-//
-//                        }
-//
-//                    } else {
-//                        Log.d("WEBRTC_ANDROID", "You are not the master, creating offer")
-//                    }
-
-
-                }
             }
             this.setOnListenConnected {
                 Log.d("WEBRTC_ANDROID", "SocketIoSignal onConnected called")
@@ -204,12 +217,49 @@ class MainViewModel(
                 }
                 this.emit("join", myIdentity)
             }
-            this.setOnListenData { data->
+            this.setOnListenData { data ->
+                Log.d("PeerConnectionClient", " Receive signal data: $data")
                 externalData?.invoke(data)
             }
+
+            this.initConnection()
         }
 
 
+    }
+
+    fun setPeerStreams(peerId: String, streams: Array<out MediaStream>) {
+        val newMap = ConcurrentHashMap(_myPeerStreams.value)
+
+        // Xóa peer cũ
+        newMap.remove(peerId)
+
+        // Thêm peer mới (copy array để tránh reference problem)
+        if (streams.isNotEmpty()) {
+            newMap[peerId] = streams.copyOf()
+        }
+
+        _myPeerStreams.value = newMap
+    }
+
+
+    fun removePeerStreams(peerId: String) {
+        val newMap = ConcurrentHashMap(_myPeerStreams.value)
+
+        // Xóa peerId khỏi map
+        newMap.remove(peerId)
+
+        // Emit StateFlow mới
+        _myPeerStreams.value = newMap
+    }
+
+    /**
+     * Xóa tất cả MediaStream của peer
+     */
+    fun removeAllPeerStreams(peerId: String) {
+        val currentMap = _myPeerStreams.value
+        currentMap.remove(peerId)
+        _myPeerStreams.value = ConcurrentHashMap(currentMap)
     }
 
 
@@ -251,7 +301,7 @@ class MainViewModel(
             }
 
             UserAction.onStopControl -> {
-                peerConnectionClient?.cleanupResource()
+                //peerConnectionClient?.cleanupResource()
             }
 
             is ServerUserAction.leftJoystickMove -> TODO()

@@ -19,8 +19,8 @@ object  PeerConnectionManager {
         peers.values.forEach { it.stop() }
         supervisorJob.cancel()
     }
-    fun addPeer( peerConnectionClient: PeerConnectionClient) :String{
-        val peerId: String = UUID.randomUUID().toString()
+    fun addPeer( peerId:String,peerConnectionClient: PeerConnectionClient) :String{
+        //val peerId: String = UUID.randomUUID().toString()
         peers.putIfAbsent(peerId, peerConnectionClient)
         return peerId
     }

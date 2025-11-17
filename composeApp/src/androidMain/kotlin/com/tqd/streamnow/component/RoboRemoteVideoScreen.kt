@@ -41,9 +41,9 @@ fun RoboRemoteVideoScreen(
     remoteStream: Array<out MediaStream>,
     onInitPere: () -> Unit,
 ) {
-    LaunchedEffect(Unit) {
-        onInitPere.invoke()
-    }
+//    LaunchedEffect(Unit) {
+//        onInitPere.invoke()
+//    }
 
     val size = remember { mutableStateOf(IntSize(0, 0)) } // To store the size of the view
     var previousOffset = remember { mutableStateOf(Offset(0f, 0f)) }
