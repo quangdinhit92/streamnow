@@ -1,4 +1,3 @@
-
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -35,6 +34,9 @@ kotlin {
             implementation("io.insert-koin:koin-compose-viewmodel:${koin_version}")
             implementation("io.insert-koin:koin-compose-viewmodel-navigation:${koin_version}")
             implementation("io.insert-koin:koin-android:${koin_version}")
+            implementation(libs.socketio)
+
+            implementation(files("libs/ffmpeg-kit-full-gpl-6.0-2.LTS.aar"))
 
         }
         commonMain.dependencies {
@@ -54,8 +56,6 @@ kotlin {
 //            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
 //            implementation("io.github.webrtc-sdk:android:125.6422.06.1")
 //
-
-
 
         }
         commonTest.dependencies {
@@ -95,4 +95,3 @@ android {
 dependencies {
     debugImplementation(compose.uiTooling)
 }
-

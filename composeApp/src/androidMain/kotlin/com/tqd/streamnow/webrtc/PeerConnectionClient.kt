@@ -196,23 +196,21 @@ class PeerConnectionClient(
             override fun onCreateSuccess(answer: SessionDescription?) {
                 Log.d(TAG, "Create answer success")
 
-                // 4️⃣ Set Local Description
                 peerConnection?.setLocalDescription(object : SdpObserver {
                     override fun onSetSuccess() {
                         Log.d(TAG, "Set local description success")
-
-                        // 5️⃣ Gửi Answer về peer tạo offer
+                        val mungedSdp = answer?.let { preferCodecsInSdp(it.description) }
+                        // Log chi tiết các codec trong SDP
+                        mungedSdp?.let { logCodecInfo(it, "SDP Answer") }
                         val answerJson = buildJsonObject {
                             put("type", "answer")
-                            put("sdp", answer?.description)
+                            put("sdp", mungedSdp)
                         }
-
                         val data = buildJsonObject {
                             put("username", userName)
                             put("room", roomName)
                             put("data", answerJson)
                         }
-
                         onSendData("data",data)
                         Log.d(TAG, "Send answer to peer")
                     }
@@ -247,20 +245,20 @@ class PeerConnectionClient(
                             override fun onCreateSuccess(p0: SessionDescription?) {
                                 Log.d(TAG, "create SDP  success")
                             }
-
                             override fun onSetSuccess() {
+                                val mungedSdp = p0?.description?.let { preferCodecsInSdp(it) }
+                                // Log chi tiết các codec trong SDP
+                                mungedSdp?.let { logCodecInfo(it, "SDP Offer") }
                                 val offer = buildJsonObject {
                                     put("type", "offer")
-                                    put("sdp", p0?.description)
+                                    put("sdp", mungedSdp)
                                 }
                                 val data = buildJsonObject {
                                     put("username", userName)
                                     put("room", roomName)
                                     put("data", offer)
                                 }
-                                // Emit the offer to the remote peer
                                 onSendData("data",data)
-
                             }
                             override fun onCreateFailure(p0: String?) {
                                 Log.e(TAG, "create SDP failure")
@@ -283,14 +281,40 @@ class PeerConnectionClient(
                         Log.d(TAG, "create SDP  success")
                     }
                 }, sdpConstraint)
-
             } catch (e: Exception) {
                 Log.e(TAG, "create offer  error ${e.toString()}")
             }
-
-
         }
     }
+
+    fun forceH264(sdp: SessionDescription): SessionDescription {
+        val sdpLines = sdp.description.split("\r\n").toMutableList()
+        val h264Payload = sdpLines
+            .firstOrNull { it.contains("H264/90000") }
+            ?.substringAfter("a=rtpmap:")
+            ?.substringBefore(" ")
+
+        if (h264Payload != null) {
+            // move h264 to front of m=video line
+            for (i in sdpLines.indices) {
+                if (sdpLines[i].startsWith("m=video")) {
+                    val parts = sdpLines[i].split(" ").toMutableList()
+                    val header = parts.take(3)
+                    val payloads = parts.drop(3).toMutableList()
+
+                    payloads.remove(h264Payload)
+                    payloads.add(0, h264Payload)
+
+                    sdpLines[i] = (header + payloads).joinToString(" ")
+                    break
+                }
+            }
+        }
+
+        return SessionDescription(sdp.type, sdpLines.joinToString("\r\n"))
+    }
+
+
     fun initializePeerConnection() {
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             this.iceTransportsType = PeerConnection.IceTransportsType.ALL
@@ -454,5 +478,49 @@ class PeerConnectionClient(
 
     fun sendPayload(payload: String) {
         channel?.send(DataChannel.Buffer(ByteBuffer.wrap(payload.toByteArray()), false))
+    }
+
+    // Thêm hàm SDP munging cuối file
+    private fun preferCodecsInSdp(sdp: String): String {
+        // Ưu tiên H264 cho video
+        val h264Payloads = Regex("a=rtpmap:(\\d+) H264/90000").findAll(sdp).map { it.groupValues[1] }.toList()
+        val videoLine = Regex("m=video .+").find(sdp)?.value
+        val newVideoLine = if (videoLine != null && h264Payloads.isNotEmpty()) {
+            val parts = videoLine.split(" ")
+            val m = parts.take(3)
+            val payloads = parts.drop(3)
+            val reordered = h264Payloads + payloads.filter { it !in h264Payloads }
+            (m + reordered).joinToString(" ")
+        } else videoLine
+        var newSdp = if (newVideoLine != null) sdp.replace(videoLine!!, newVideoLine) else sdp
+
+        // Ưu tiên AAC cho audio
+        val aacPayloads = Regex("a=rtpmap:(\\d+) MPEG4-GENERIC/48000/2").findAll(newSdp).map { it.groupValues[1] }.toList()
+        val audioLine = Regex("m=audio .+").find(newSdp)?.value
+        val newAudioLine = if (audioLine != null && aacPayloads.isNotEmpty()) {
+            val parts = audioLine.split(" ")
+            val m = parts.take(3)
+            val payloads = parts.drop(3)
+            val reordered = aacPayloads + payloads.filter { it !in aacPayloads }
+            (m + reordered).joinToString(" ")
+        } else audioLine
+        newSdp = if (newAudioLine != null) newSdp.replace(audioLine!!, newAudioLine) else newSdp
+
+        return newSdp
+    }
+
+    // Thêm hàm logCodecInfo cuối file
+    private fun logCodecInfo(sdp: String, label: String) {
+        val sdpLines = sdp.split("\r\n")
+        Log.d(TAG, "==== $label Codec Info ====")
+        sdpLines.forEach { line ->
+            if (line.contains("H264/90000") || line.contains("MPEG4-GENERIC/48000/2") || line.contains("Opus/48000")) {
+                Log.d(TAG, line)
+            }
+            if (line.startsWith("m=video") || line.startsWith("m=audio")) {
+                Log.d(TAG, line)
+            }
+        }
+        Log.d(TAG, "==== End $label Codec Info ====")
     }
 }

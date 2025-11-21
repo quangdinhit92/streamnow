@@ -15,6 +15,7 @@ import com.tqd.streamnow.domain.RoboMoveCommandPayload
 import com.tqd.streamnow.domain.Signal
 import com.tqd.streamnow.webrtc.PeerConnectionClient
 import com.tqd.streamnow.webrtc.PeerConnectionManager
+import com.tqd.streamnow.webrtc.PeerToRtmpStreamer
 
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -52,7 +53,7 @@ sealed class UserAction() {
 interface Output : BaseOutput {
     val remoteStream: StateFlow<Array<MediaStream>>
     val localStream: StateFlow<Array<MediaStream>>
-    val myPeerStreams : StateFlow<List<Pair<String, Array<out MediaStream>>>>
+    val myPeerStreams: StateFlow<List<Pair<String, Array<out MediaStream>>>>
 }
 
 
@@ -76,10 +77,16 @@ class MainViewModel(
     private val _myPeerStreams =
         MutableStateFlow<ConcurrentHashMap<String, Array<out MediaStream>>>(ConcurrentHashMap())
 
-    override  val myPeerStreams : StateFlow<List<Pair<String, Array<out MediaStream>>>> = _myPeerStreams.map { item -> item.map { (peerId,stream) ->
-        Pair(peerId,stream)
-    } }.stateIn(scope = viewModelScope, started = SharingStarted.Lazily, initialValue = emptyList())
-
+    override val myPeerStreams: StateFlow<List<Pair<String, Array<out MediaStream>>>> =
+        _myPeerStreams.map { item ->
+            item.map { (peerId, stream) ->
+                Pair(peerId, stream)
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            initialValue = emptyList()
+        )
 
 
     private var _localStream = MutableStateFlow<Array<out MediaStream>>(emptyArray())
@@ -174,13 +181,25 @@ class MainViewModel(
                     }
                     this.emit("join", myIdentity)
 
+
+
                     PeerConnectionClient(
-                        onGetRemoteStream = {
-
-                            //   _remoteStream.value = it
-
-                            setPeerStreams(peerUsername, it)
-
+                        onGetRemoteStream = { streams ->
+                            // Kiểm tra streams có đủ video/audio track
+                            val videoTrack = streams.firstOrNull()?.videoTracks?.firstOrNull()
+                            val audioTrack = streams.firstOrNull()?.audioTracks?.firstOrNull()
+                            if (videoTrack == null || audioTrack == null) {
+                                Log.e("PeerConnectionClient", "Remote stream thiếu video hoặc audio track!")
+                            } else {
+                                val rtmpStream = PeerToRtmpStreamer(
+                                    context,
+                                    videoTrack,
+                                    audioTrack,
+                                    "rtmp://a.rtmp.youtube.com/live2/your-stream-key"
+                                )
+                                // Nếu muốn start stream thì gọi rtmpStream.startStream()
+                            }
+                            setPeerStreams(peerUsername, streams)
                         },
                         currentLocalMediaStream,
                         onExposeConnected = {},
