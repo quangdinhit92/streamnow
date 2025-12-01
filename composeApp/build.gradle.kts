@@ -20,7 +20,13 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
 
+            // CameraX
+            implementation("androidx.camera:camera-core:1.2.3")
+            implementation("androidx.camera:camera-camera2:1.2.3")
+            implementation("androidx.camera:camera-lifecycle:1.2.3")
+
             implementation("io.github.webrtc-sdk:android:125.6422.06.1")
+
             implementation("androidx.compose.material:material:1.5.1")
             implementation("com.squareup.moshi:moshi:1.15.0")  // Replace with the latest version
             implementation("com.squareup.moshi:moshi-kotlin:1.15.0")  // For Kotlin support
@@ -37,7 +43,8 @@ kotlin {
             implementation(libs.socketio)
 
             implementation(files("libs/ffmpeg-kit-full-gpl-6.0-2.LTS.aar"))
-
+            implementation(files("libs/smart-exception-common-0.2.1.jar"))
+            implementation(files("libs/smart-exception-java-0.2.1.jar"))
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -93,5 +100,8 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.appcompat)
+    implementation(libs.material)
+    implementation(libs.androidx.activity)
     debugImplementation(compose.uiTooling)
 }

@@ -74,7 +74,7 @@ class CallViewModel :NSObject, ObservableObject,RTCPeerConnectionDelegate
         print("Device name: \(username)")
         
         manager = SocketManager(
-            socketURL: URL(string: "http://192.168.2.6:5006")!,
+            socketURL: URL(string: "http://192.168.2.5:5006")!,
             config :[.log(true),.compress]
         )
         socket = manager.defaultSocket

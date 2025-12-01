@@ -44,7 +44,7 @@ fun HomeScreen(
     modifier: Modifier,
     rootEglBase: EglBase,
     peerConnectionFactory: PeerConnectionFactory,
-    viewModel: MainViewModel = koinViewModel(),
+    viewModel: MainViewModel ,
 ) {
     val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}"
     viewModel.setUserAndRoom("123", deviceName)

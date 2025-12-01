@@ -18,6 +18,8 @@ socket-io = "2.0.0"
 
 hilt = "2.50"
 hiltNavigationCompose = "1.0.0"
+material = "1.10.0"
+activity = "1.12.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -35,6 +37,8 @@ socketio = { module = "io.socket:socket.io-client", version.ref = "socket-io" }
 hilt = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-kapt = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }
 hilt-viewmodel-navigation={module="androidx.hilt:hilt-navigation-compose",version.ref="hiltNavigationCompose"}
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 
 
 [plugins]
@@ -44,3 +48,4 @@ composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMul
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 hilt-plugin={id="com.google.dagger.hilt.android",version.ref="hilt"}
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
