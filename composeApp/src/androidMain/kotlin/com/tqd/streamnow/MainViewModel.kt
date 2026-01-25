@@ -15,6 +15,8 @@ import com.tqd.streamnow.domain.RoboMoveCommandPayload
 import com.tqd.streamnow.domain.Signal
 import com.tqd.streamnow.webrtc.PeerConnectionClient
 import com.tqd.streamnow.webrtc.PeerConnectionManager
+import com.tqd.streamnow.webrtc.WebRtcVideoSinkToRtmp
+import com.tqd.streamnow.webrtc.WebRtcVideoToRtmpStreamer
 
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
+import org.webrtc.AudioTrack
 import org.webrtc.Camera1Enumerator
 import org.webrtc.CameraEnumerator
 import org.webrtc.EglBase
@@ -94,6 +97,15 @@ class MainViewModel(
 
     private val _leftAction: MutableSharedFlow<UserAction.leftJoystickMove> = MutableSharedFlow()
     private val leftAction = _leftAction
+
+    private val _localVideoTrack = MutableStateFlow<VideoTrack?>(null)
+    val localVideoTrack: StateFlow<VideoTrack?> = _localVideoTrack
+
+    private val _localAudioTrack = MutableStateFlow<AudioTrack?>(null)
+    val localAudioTrack: StateFlow<AudioTrack?> = _localAudioTrack
+
+    private var rtmpVideoStreamer: WebRtcVideoToRtmpStreamer? = null
+    private var rtmpVideoSink: WebRtcVideoSinkToRtmp? = null
 
     init {
 
@@ -345,16 +357,35 @@ class MainViewModel(
         val localVideoTrack = factory.createVideoTrack("local_video_track", videoSource)
         localVideoTrack.setEnabled(true)
 
+        // Expose tracks for downstream streaming (RTMP)
+        _localVideoTrack.value = localVideoTrack
+        _localAudioTrack.value = localAudioTrack
+
+        // Start RTMP video pipeline (WebRTC raw -> H264 -> VideoH264Bridge -> RtmpMuxer)
+        try {
+            if (rtmpVideoStreamer == null) {
+                rtmpVideoStreamer = WebRtcVideoToRtmpStreamer(width = 1280, height = 720, fps = 30).also { it.start() }
+                rtmpVideoSink = WebRtcVideoSinkToRtmp(rtmpVideoStreamer!!)
+            }
+            rtmpVideoSink?.attach(localVideoTrack)
+        } catch (t: Throwable) {
+            Log.e("WEBRTC_RTMP_VIDEO", "Failed to start RTMP video pipeline", t)
+        }
+
         // 🌐 3. Gộp cả hai track vào MediaStream
         val localStream = factory.createLocalMediaStream("local_stream")
         localStream.addTrack(localAudioTrack)
         localStream.addTrack(localVideoTrack)
 
-        // Nếu cần lưu lại cho PeerConnectionClient sử dụng
-        //  peerConnectionClient?.setLocalTracks(localVideoTrack, localAudioTrack)
-
         return localStream
     }
 
+    override fun onCleared() {
+        runCatching { rtmpVideoSink?.detach() }
+        runCatching { rtmpVideoStreamer?.stop() }
+        rtmpVideoSink = null
+        rtmpVideoStreamer = null
+        super.onCleared()
+    }
 
 }
