@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.lifecycleScope
 import com.tqd.streamnow.screen.HomeScreen
+import com.tqd.streamnow.webrtc.AudioPcmBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.audio.JavaAudioDeviceModule
 
 
 class MainActivity : ComponentActivity() {
@@ -33,7 +35,32 @@ class MainActivity : ComponentActivity() {
             .createInitializationOptions()
         PeerConnectionFactory.initialize(options)
 
+
+        val audioDeviceModule = JavaAudioDeviceModule.builder(this)
+            .setUseHardwareAcousticEchoCanceler(true)
+            .setUseHardwareNoiseSuppressor(true)
+            .setSamplesReadyCallback { audioSamples ->
+                // 👉 PCM AUDIO ĐI QUA ĐÂY
+
+                val pcm = audioSamples.data
+                val sampleRate = audioSamples.sampleRate
+                val channels = audioSamples.channelCount
+
+                val numSamples =
+                    pcm.size / (2 * channels) // 16-bit PCM
+
+                AudioPcmBridge.onPcmData(
+                    pcm,
+                    sampleRate,
+                    channels,
+                    numSamples
+                )
+            }
+            .createAudioDeviceModule()
+
+
         val peerConnectionFactory: PeerConnectionFactory = PeerConnectionFactory.builder()
+            .setAudioDeviceModule(audioDeviceModule)
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(rootEglBase.eglBaseContext))
             .setVideoEncoderFactory(
                 DefaultVideoEncoderFactory(

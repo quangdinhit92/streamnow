@@ -21,7 +21,7 @@ class SocketIoSignal  : Signal {
     }
 
 
-    private val mSocket = IO.socket("http://192.168.2.6:5006", options)
+    private val mSocket = IO.socket("http://192.168.2.8:5006", options)
 
     init {
 
