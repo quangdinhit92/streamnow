@@ -1,6 +1,7 @@
 package com.tqd.streamnow
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
                 val numSamples =
                     pcm.size / (2 * channels) // 16-bit PCM
 
+                Log.d("ERNCODE_AUDIO","${pcm} ${sampleRate} ${channels} ${numSamples}")
                 AudioPcmBridge.onPcmData(
                     pcm,
                     sampleRate,
